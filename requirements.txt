@@ -1,3 +1,0 @@
-# Local tools only — the published site itself needs no Python packages.
-openpyxl>=3.1
-Pillow>=10.0
