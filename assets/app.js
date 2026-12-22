@@ -26,8 +26,8 @@
     { label: '9+', lo: 9, hi: Infinity, color: '#f6d28c' }
   ];
   var KIND_LABELS = { base: '', demo: 'DEMO', dlc: 'DLC', mod: 'MOD' };
-  var EXT_STATUS_LABELS = { playing: '在玩', unfinished: '未通关', endless: '无通关概念', unclassified: '待归类' };
-  var EXT_STATUS_ORDER = ['playing', 'unfinished', 'endless', 'unclassified'];
+  var EXT_STATUS_LABELS = { playing: '在玩', other: '其他' };
+  var EXT_STATUS_ORDER = ['playing', 'other'];
   var EXT_SOURCE_LABELS = { steam: 'Steam', epic: 'Epic', xbox: 'Xbox', psn: 'PSN', wegame: 'WeGame', manual: '手动', other: '其他' };
 
   var state = {
@@ -38,7 +38,7 @@
     platform: '',
     genre: '',
     sort: 'newest',
-    kindFilter: 'base',
+    kindFilter: 'all',
     extSearch: '',
     extStatus: 'all',
     modalId: null,
@@ -106,6 +106,7 @@
     return null;
   }
   function kindOf(g) { return (g && g.kind) || 'base'; }
+  function extBucket(item) { return item && item.status === 'playing' ? 'playing' : 'other'; }
   function parentOf(g) {
     if (!g || !g.parent_id || kindOf(g) === 'base') return null;
     return gameById(g.parent_id);
@@ -121,8 +122,7 @@
   function workBadgeMarkup(g) {
     var kind = kindOf(g);
     if (kind !== 'base') {
-      var parent = parentOf(g);
-      return '<span class="work-badge work-badge-' + kind + '">' + KIND_LABELS[kind] + (parent ? '<small>属于《' + esc(parent.name_cn) + '》</small>' : '') + '</span>';
+      return '<span class="work-badge work-badge-' + kind + '">' + KIND_LABELS[kind] + '</span>';
     }
     var children = childrenOf(g.id);
     if (!children.length) return '';
@@ -448,7 +448,7 @@
     var kindWrap = $('#kindWrap');
     if (kindWrap) kindWrap.hidden = isTimeline;
     var kind = isTimeline ? 'all' : state.kindFilter;
-    if (['base', 'all', 'demo', 'dlc', 'mod'].indexOf(kind) === -1) kind = 'base';
+    if (['base', 'all', 'demo', 'dlc', 'mod'].indexOf(kind) === -1) kind = 'all';
     if (!isTimeline) { var ks = $('#kindFilter'); if (ks) ks.value = kind; }
     var allInYear = gamesInYear(state.year);
     var matchedAll = filteredGames();
@@ -466,7 +466,9 @@
       countHtml = yearLabel + ' · ' + (filtering ? '筛选出 <b>' + list.length + '</b> / ' + totalWorks + ' 部本体作品' : '共 <b>' + list.length + '</b> 部本体作品') +
         (hiddenCount > 0 ? ' · 另有 <b>' + hiddenCount + '</b> 个试玩 / DLC / MOD 条目（切换类型或时间轴查看）' : '');
     } else if (kind === 'all') {
-      countHtml = yearLabel + ' · ' + (filtering ? '筛选出 ' : '共 ') + '<b>' + list.length + '</b> 条游玩记录';
+      var extrasAll = matchedAll.filter(function (g) { return kindOf(g) !== 'base'; }).length;
+      countHtml = yearLabel + ' · ' + (filtering ? '筛选出 ' : '共 ') + '<b>' + list.length + '</b> 条游玩记录' +
+        (extrasAll ? '（含 <b>' + extrasAll + '</b> 个试玩 / DLC / MOD 章节）' : '');
     } else {
       countHtml = yearLabel + ' · ' + (filtering ? '筛选出 ' : '共 ') + '<b>' + list.length + '</b> ' + units[kind] +
         (hiddenCount > 0 ? ' · 已隐藏 ' + hiddenCount + ' 条其他类型' : '');
@@ -494,12 +496,12 @@
   }
 
   function resetFilters() {
-    state.search = ''; state.platform = ''; state.genre = ''; state.sort = 'newest'; state.kindFilter = 'base';
+    state.search = ''; state.platform = ''; state.genre = ''; state.sort = 'newest'; state.kindFilter = 'all';
     $('#searchInput').value = '';
     $('#platformFilter').value = '';
     $('#genreFilter').value = '';
     $('#sortSelect').value = 'newest';
-    var ks = $('#kindFilter'); if (ks) ks.value = 'base';
+    var ks = $('#kindFilter'); if (ks) ks.value = 'all';
     renderCollection();
   }
 
@@ -663,18 +665,17 @@
     var empty = $('#libraryEmpty');
     if (!view || !empty) return;
     var chipsEl = $('#libraryStatusChips');
-    var counts = { all: items.length, playing: 0, unfinished: 0, endless: 0, unclassified: 0 };
+    var counts = { all: items.length, playing: 0, other: 0 };
     var totalHours = 0;
     var sourceCounts = {};
     items.forEach(function (it) {
-      var st = it.status || 'unclassified';
-      if (counts[st] == null) counts[st] = 0;
+      var st = extBucket(it);
       counts[st] += 1;
       totalHours += Number(it.playtime_hours) || 0;
       var src = EXT_SOURCE_LABELS[it.source] || it.source || '手动';
       sourceCounts[src] = (sourceCounts[src] || 0) + 1;
     });
-    var validStatuses = ['all'].concat(EXT_STATUS_ORDER);
+    var validStatuses = ['all', 'playing', 'other'];
     if (validStatuses.indexOf(state.extStatus) === -1) state.extStatus = 'all';
     $('#libraryNote').innerHTML = items.length
       ? '共 <b>' + items.length + '</b> 款 · 累计 <b>' + fmtNum(round1(totalHours), 1) + '</b> 小时 · 与上方通关年鉴分开统计'
@@ -691,15 +692,15 @@
       return;
     }
     var query = state.extSearch.trim().toLowerCase();
-    var statusRank = { playing: 0, unfinished: 1, endless: 2, unclassified: 3 };
+    var statusRank = { playing: 0, other: 1 };
     var list = items.filter(function (it) {
-      if (state.extStatus !== 'all' && (it.status || 'unclassified') !== state.extStatus) return false;
+      if (state.extStatus !== 'all' && extBucket(it) !== state.extStatus) return false;
       if (!query) return true;
       var haystack = [it.name_cn, it.name_en, it.notes, EXT_SOURCE_LABELS[it.source] || it.source, it.source_id].join(' ').toLowerCase();
       return query.split(/\s+/).every(function (term) { return haystack.indexOf(term) !== -1; });
     }).sort(function (a, b) {
-      var ra = statusRank[a.status || 'unclassified'] == null ? 9 : statusRank[a.status || 'unclassified'];
-      var rb = statusRank[b.status || 'unclassified'] == null ? 9 : statusRank[b.status || 'unclassified'];
+      var ra = statusRank[extBucket(a)];
+      var rb = statusRank[extBucket(b)];
       return (ra - rb) || ((b.playtime_hours || 0) - (a.playtime_hours || 0)) || String(a.name_cn || '').localeCompare(String(b.name_cn || ''), 'zh');
     });
     if (!list.length) {
@@ -709,11 +710,11 @@
     }
     empty.hidden = true;
     view.innerHTML = '<div class="library-grid">' + list.map(function (it) {
-      var status = it.status || 'unclassified';
+      var status = extBucket(it);
       var src = EXT_SOURCE_LABELS[it.source] || it.source || '手动';
       return '<article class="ext-card" tabindex="0" role="button" data-ext-open="' + esc(it.id) + '" aria-label="查看《' + esc(it.name_cn) + '》外部库详情">' +
         '<div class="ext-poster">' + posterMarkup(it) +
-        '<span class="ext-status-badge ext-status-' + esc(status) + '">' + esc(EXT_STATUS_LABELS[status] || '待归类') + '</span>' +
+        '<span class="ext-status-badge ext-status-' + esc(status) + '">' + esc(EXT_STATUS_LABELS[status]) + '</span>' +
         '<span class="ext-source-badge">' + esc(src) + '</span></div>' +
         '<div class="ext-body"><h3 class="ext-title">' + esc(it.name_cn) + '</h3>' +
         '<div class="ext-meta"><span>' + (it.playtime_hours != null ? fmtNum(it.playtime_hours, 1) + ' h' : '时长未知') + '</span>' +
@@ -784,6 +785,22 @@
             '<span class="chapter-arrow">' + icon('chevron') + '</span></button>';
         }).join('') + '</div></div>';
     }
+    var relatedHtml = '';
+    if (kind !== 'base' && parent) {
+      var siblings = childrenOf(parent.id).filter(function (c) { return c.id !== g.id; });
+      var relatedItems = [parent].concat(siblings);
+      relatedHtml = '<div class="detail-chapters detail-related"><p class="detail-note-label">RELATED · 所属本体' + (siblings.length ? '与同系列章节' : '') + '</p><div class="chapter-list">' +
+        relatedItems.map(function (c) {
+          var ck = kindOf(c);
+          var roleLabel = ck === 'base' ? '本体' : KIND_LABELS[ck];
+          return '<button type="button" class="chapter-item" data-open="' + esc(c.id) + '">' +
+            '<span class="kind-chip kind-' + ck + '">' + roleLabel + '</span>' +
+            '<span class="chapter-main"><strong>' + esc(c.name_cn) + '</strong>' +
+            '<small>' + esc(fmtDateDot(c.date)) + (c.playtime_hours != null ? ' · ' + fmtNum(c.playtime_hours, 1) + ' h' : '') + (c.rating != null ? ' · ★ ' + fmtRating(c.rating) : '') + '</small>' +
+            (c.notes ? '<em>' + esc(c.notes) + '</em>' : '') + '</span>' +
+            '<span class="chapter-arrow">' + icon('chevron') + '</span></button>';
+        }).join('') + '</div></div>';
+    }
     modalBody.innerHTML = '<div class="detail-grid">' +
       '<div class="detail-poster">' + posterMarkup(g, { loading: 'eager' }) + '</div>' +
       '<div class="detail-info">' +
@@ -800,6 +817,7 @@
       (g.extra_info ? '<p class="detail-extra">' + icon('image') + '<span>' + esc(g.extra_info) + '</span></p>' : '') +
       (genres.length ? '<div class="detail-tags">' + genres.map(function (gn) { return '<span class="chip">' + esc(gn) + '</span>'; }).join('') + '</div>' : '') +
       chapters +
+      relatedHtml +
       '<div class="detail-actions" id="detailActions">' +
       '<button type="button" class="btn btn-ghost" data-action="share">' + icon('share') + '复制本条链接</button>' +
       '<span class="detail-hint">No. ' + esc(String(g.id).replace(/^g/, '')) + ' · ' + esc(shortYear(g.date)) + '</span>' +
@@ -809,14 +827,14 @@
   }
   function renderExternalModal(item) {
     modalAmbient.style.setProperty('--modal-cover', coverBgUrl(item));
-    var status = item.status || 'unclassified';
+    var status = extBucket(item);
     var source = EXT_SOURCE_LABELS[item.source] || item.source || '手动';
     modalBody.innerHTML = '<div class="detail-grid">' +
       '<div class="detail-poster">' + posterMarkup(item, { loading: 'eager' }) + '</div>' +
       '<div class="detail-info">' +
       '<div class="detail-chips"><span class="chip chip-date">' + icon('grid') + '外部库</span>' +
       '<span class="chip">' + icon('gamepad') + esc(source) + '</span>' +
-      '<span class="ext-status-badge ext-status-' + esc(status) + '">' + esc(EXT_STATUS_LABELS[status] || '待归类') + '</span></div>' +
+      '<span class="ext-status-badge ext-status-' + esc(status) + '">' + esc(EXT_STATUS_LABELS[status]) + '</span></div>' +
       '<h2 class="detail-title" id="modalTitle">' + esc(item.name_cn) + '</h2>' +
       (item.name_en ? '<p class="detail-en">' + esc(item.name_en) + '</p>' : '') +
       '<p class="detail-library-hint">这条记录属于外部库：不计入上方的本体作品数、年度回顾与通关统计。</p>' +

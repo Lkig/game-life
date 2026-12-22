@@ -540,6 +540,7 @@ svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-wi
 .kind-chip.kind-demo { color: #a9ddd3; border-color: rgba(116, 184, 171, 0.45); background: rgba(116, 184, 171, 0.1); }
 .kind-chip.kind-dlc { color: var(--gold-bright); border-color: rgba(230, 183, 103, 0.45); background: rgba(230, 183, 103, 0.1); }
 .kind-chip.kind-mod { color: #d8c1e6; border-color: rgba(176, 140, 192, 0.45); background: rgba(176, 140, 192, 0.1); }
+.kind-chip.kind-base { color: var(--text); border-color: var(--line-strong); background: rgba(255, 255, 255, 0.055); }
 .chip-parent { margin-left: 0; cursor: pointer; border: 1px solid rgba(230, 183, 103, 0.32); background: rgba(230, 183, 103, 0.09); color: var(--gold-bright); font-size: 0.72rem; gap: 4px; padding: 4px 9px; }
 .chip-parent:hover { background: rgba(230, 183, 103, 0.16); }
 .chip-parent svg { width: 11px; height: 11px; transform: rotate(-90deg); }
@@ -596,6 +597,7 @@ svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-wi
 .ext-status-unfinished { background: rgba(70, 51, 22, 0.86); border-color: rgba(230, 183, 103, 0.45); color: var(--gold-bright); }
 .ext-status-endless { background: rgba(40, 48, 86, 0.86); border-color: rgba(124, 158, 217, 0.45); color: #c3d5f5; }
 .ext-status-unclassified { background: rgba(45, 41, 52, 0.86); border-color: var(--line-strong); color: var(--text-soft); }
+.ext-status-other { background: rgba(45, 41, 52, 0.86); border-color: var(--line-strong); color: var(--text-soft); }
 .detail-chips .ext-status-badge { backdrop-filter: none; font-size: 0.68rem; padding: 3px 9px; }
 .ext-source-badge {
   position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 3px 7px; border-radius: 6px;
