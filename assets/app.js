@@ -25,6 +25,10 @@
     { label: '8.5–8.9', lo: 8.5, hi: 9, color: '#e6b767' },
     { label: '9+', lo: 9, hi: Infinity, color: '#f6d28c' }
   ];
+  var KIND_LABELS = { base: '', demo: 'DEMO', dlc: 'DLC', mod: 'MOD' };
+  var EXT_STATUS_LABELS = { playing: '在玩', unfinished: '未通关', endless: '无通关概念', unclassified: '待归类' };
+  var EXT_STATUS_ORDER = ['playing', 'unfinished', 'endless', 'unclassified'];
+  var EXT_SOURCE_LABELS = { steam: 'Steam', epic: 'Epic', xbox: 'Xbox', psn: 'PSN', wegame: 'WeGame', manual: '手动', other: '其他' };
 
   var state = {
     data: DATA,
@@ -34,7 +38,11 @@
     platform: '',
     genre: '',
     sort: 'newest',
+    kindFilter: 'base',
+    extSearch: '',
+    extStatus: 'all',
     modalId: null,
+    modalExternalId: null,
     lastFocus: null,
     animate: true
   };
@@ -90,6 +98,42 @@
     var list = games();
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
+  }
+  function externalGames() { return state.data.external || []; }
+  function externalById(id) {
+    var list = externalGames();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function kindOf(g) { return (g && g.kind) || 'base'; }
+  function parentOf(g) {
+    if (!g || !g.parent_id || kindOf(g) === 'base') return null;
+    return gameById(g.parent_id);
+  }
+  function childrenOf(id) {
+    return games().filter(function (g) { return g.parent_id === id && kindOf(g) !== 'base'; });
+  }
+  function kindChipMarkup(g) {
+    var kind = kindOf(g);
+    if (kind === 'base') return '';
+    return '<span class="kind-chip kind-' + kind + '">' + KIND_LABELS[kind] + '</span>';
+  }
+  function workBadgeMarkup(g) {
+    var kind = kindOf(g);
+    if (kind !== 'base') {
+      var parent = parentOf(g);
+      return '<span class="work-badge work-badge-' + kind + '">' + KIND_LABELS[kind] + (parent ? '<small>属于《' + esc(parent.name_cn) + '》</small>' : '') + '</span>';
+    }
+    var children = childrenOf(g.id);
+    if (!children.length) return '';
+    var demo = children.filter(function (c) { return kindOf(c) === 'demo'; }).length;
+    var dlc = children.filter(function (c) { return kindOf(c) === 'dlc'; }).length;
+    var mod = children.filter(function (c) { return kindOf(c) === 'mod'; }).length;
+    var parts = [];
+    if (demo) parts.push('含试玩' + (demo > 1 ? ' ×' + demo : ''));
+    if (dlc) parts.push('＋DLC' + (dlc > 1 ? ' ×' + dlc : ''));
+    if (mod) parts.push('＋MOD' + (mod > 1 ? ' ×' + mod : ''));
+    return '<span class="work-badge work-badge-chapters">' + parts.join(' · ') + '</span>';
   }
   function years() {
     var set = {};
@@ -177,8 +221,11 @@
         String(b.date).localeCompare(String(a.date));
     });
     var favorite = rated.length ? byRating[0] : (byHours[0] || null);
+    var workCount = list.filter(function (g) { return kindOf(g) === 'base'; }).length;
     return {
-      count: list.length,
+      count: workCount,
+      entryCount: list.length,
+      extraCount: list.length - workCount,
       totalHours: round1(totalHours),
       ratedCount: rated.length,
       avgRating: rated.length ? ratingSum / rated.length : null,
@@ -214,12 +261,13 @@
 
     // lead sentence: two deliberate lines (opening fact / personal highlight)
     var leadLine1, leadLine2 = [];
+    var extraBit = stats.extraCount ? '，另有 <strong>' + stats.extraCount + '</strong> 个试玩 / DLC / MOD 条目' : '';
     if (year === 'all') {
       var startYear = allYears[allYears.length - 1] || '—';
       var endYear = allYears[0] || '—';
-      leadLine1 = '从 <strong>' + esc(startYear) + '</strong> 到 <strong>' + esc(endYear) + '</strong>，<strong>' + stats.count + '</strong> 款游戏走过 <strong>' + stats.platformCount + '</strong> 个平台。';
+      leadLine1 = '从 <strong>' + esc(startYear) + '</strong> 到 <strong>' + esc(endYear) + '</strong>，<strong>' + stats.count + '</strong> 款本体游戏走过 <strong>' + stats.platformCount + '</strong> 个平台' + extraBit + '。';
     } else {
-      leadLine1 = '今年玩了 <strong>' + stats.count + '</strong> 款游戏，走过 <strong>' + stats.platformCount + '</strong> 个平台。';
+      leadLine1 = '今年玩了 <strong>' + stats.count + '</strong> 款本体游戏，走过 <strong>' + stats.platformCount + '</strong> 个平台' + extraBit + '。';
     }
     if (stats.topGenre) leadLine2.push('最常玩<strong class="nowrap">「' + esc(stats.topGenre.name) + '」</strong>');
     if (stats.favorite) {
@@ -234,7 +282,7 @@
       : '<span class="hstat-na">—</span>';
     $('#heroStats').innerHTML =
       '<div class="hstat"><dt>游玩时长</dt><dd>' + fmtNum(stats.totalHours, 1) + '<small>小时</small></dd></div>' +
-      '<div class="hstat"><dt>游戏总数</dt><dd>' + stats.count + '<small>款</small></dd></div>' +
+      '<div class="hstat"><dt>本体游戏</dt><dd>' + stats.count + '<small>款</small></dd></div>' +
       '<div class="hstat"><dt>平均评分</dt><dd>' + avgHtml + '</dd></div>';
 
     // tags
@@ -273,13 +321,13 @@
     var lastYear = allYears[0] || '—';
     $('#heroFootLine').innerHTML =
       '<span class="foot-item">' + icon('calendar') + firstYear + ' — ' + lastYear + '</span>' +
-      '<span class="foot-item">' + icon('gamepad') + '全部记录 <span class="foot-em">' + allStats.count + '</span> 款</span>' +
+      '<span class="foot-item">' + icon('gamepad') + '<span class="foot-em">' + allStats.count + '</span> 部作品 · <span class="foot-em">' + allStats.entryCount + '</span> 条记录</span>' +
       '<span class="foot-item">' + icon('clock') + '累计 <span class="foot-em">' + fmtNum(allStats.totalHours, 1) + ' h</span></span>' +
       '<span class="foot-item">' + icon('spark') + '<span class="foot-em">' + allStats.platformCount + '</span> 个平台</span>';
 
-    $('#headerMeta').textContent = allStats.count + ' 款 · ' + fmtNum(allStats.totalHours, 1) + ' h';
+    $('#headerMeta').textContent = allStats.count + ' 部 · ' + fmtNum(allStats.totalHours, 1) + ' h';
     var updated = fmtStamp(state.data.meta && state.data.meta.updated);
-    $('#footerMeta').innerHTML = '共 ' + allStats.count + ' 款游戏 · 累计 ' + fmtNum(allStats.totalHours, 1) + ' 小时 · 平均 ' + fmtRating(allStats.avgRating) + ' 分' +
+    $('#footerMeta').innerHTML = '共 ' + allStats.count + ' 部本体作品 · ' + allStats.entryCount + ' 条游玩记录 · 累计 ' + fmtNum(allStats.totalHours, 1) + ' 小时 · 平均 ' + fmtRating(allStats.avgRating) + ' 分' +
       (updated ? '<br>最后更新 ' + esc(updated) : '');
   }
 
@@ -331,14 +379,17 @@
 
   function wallMarkup(list) {
     return '<div class="wall">' + list.map(function (g, index) {
-      var metaBits = ['<span>' + fmtDateDot(g.date) + '</span>'];
+      var metaBits = [];
+      if (g.date) metaBits.push('<span>' + fmtDateDot(g.date) + '</span>');
       if (g.playtime_hours != null) metaBits.push('<span class="tm-hours">' + fmtNum(g.playtime_hours, 1) + ' h</span>');
       if (g.platform) metaBits.push('<span>' + esc(g.platform) + '</span>');
+      var parent = kindOf(g) !== 'base' ? parentOf(g) : null;
       return '<article class="game-tile" tabindex="0" role="button" data-open="' + esc(g.id) + '" aria-label="查看《' + esc(g.name_cn) + '》详情" style="animation-delay:' + Math.min(index, 20) * 16 + 'ms">' +
         '<div class="tile-poster">' + posterMarkup(g) +
         (g.rating != null ? '<span class="rating-badge">' + icon('star') + fmtRating(g.rating) + '</span>' : '') +
-        '</div>' +
+        workBadgeMarkup(g) + '</div>' +
         '<div class="tile-body"><h3 class="tile-title">' + esc(g.name_cn) + '</h3>' +
+        (parent ? '<div class="tile-parent">属于《' + esc(parent.name_cn) + '》</div>' : '') +
         '<div class="tile-meta">' + metaBits.join('') + '</div>' +
         (g.notes ? '<p class="tile-note">' + esc(g.notes) + '</p>' : '') +
         '</div></article>';
@@ -346,7 +397,7 @@
   }
 
   function timelineMarkup(list) {
-    // Timeline is always chronological; the rating/hours sorts still order items inside a month.
+    // Timeline is always chronological and always includes DEMO / DLC / MOD chapters at their real dates.
     var asc = state.sort === 'oldest';
     var chrono = list.slice().sort(function (a, b) {
       var d = String(a.date).localeCompare(String(b.date));
@@ -361,16 +412,19 @@
     });
     return '<div class="timeline">' + groups.map(function (group) {
       return '<section class="tl-month" aria-label="' + group.year + ' 年 ' + Number(group.month) + ' 月">' +
-        '<div class="tl-month-head"><span class="tl-year">' + group.year + '</span><span class="tl-month-label">' + Number(group.month) + ' 月</span><span class="tl-month-count">' + group.items.length + ' 款</span></div>' +
+        '<div class="tl-month-head"><span class="tl-year">' + group.year + '</span><span class="tl-month-label">' + Number(group.month) + ' 月</span><span class="tl-month-count">' + group.items.length + ' 条</span></div>' +
         '<div class="tl-items">' + group.items.map(function (g) {
+          var kind = kindOf(g);
+          var parent = kind !== 'base' ? parentOf(g) : null;
           var meta = '';
           if (g.rating != null) meta += '<span class="tl-rating">' + icon('star') + fmtRating(g.rating) + '</span>';
           if (g.playtime_hours != null) meta += '<span>' + fmtNum(g.playtime_hours, 1) + ' 小时</span>';
           if (g.platform) meta += '<span>' + esc(g.platform) + '</span>';
           meta += '<span>' + fmtDateDot(g.date) + '</span>';
-          return '<article class="tl-item" tabindex="0" role="button" data-open="' + esc(g.id) + '" aria-label="查看《' + esc(g.name_cn) + '》详情">' +
+          if (parent) meta += '<span class="tl-parent">属于《' + esc(parent.name_cn) + '》</span>';
+          return '<article class="tl-item tl-item-' + kind + '" tabindex="0" role="button" data-open="' + esc(g.id) + '" aria-label="查看《' + esc(g.name_cn) + '》详情">' +
             '<div class="tl-cover">' + posterMarkup(g) + '</div>' +
-            '<div class="tl-main"><div class="tl-top"><h3 class="tl-title">' + esc(g.name_cn) + '</h3>' +
+            '<div class="tl-main"><div class="tl-top"><h3 class="tl-title">' + esc(g.name_cn) + '</h3>' + kindChipMarkup(g) +
             (g.name_en ? '<span class="tl-en">' + esc(g.name_en) + '</span>' : '') + '</div>' +
             '<div class="tl-meta">' + meta + '</div>' +
             (g.notes ? '<p class="tl-note">' + esc(g.notes) + '</p>' : '') +
@@ -390,31 +444,62 @@
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+    var isTimeline = state.view === 'timeline';
+    var kindWrap = $('#kindWrap');
+    if (kindWrap) kindWrap.hidden = isTimeline;
+    var kind = isTimeline ? 'all' : state.kindFilter;
+    if (['base', 'all', 'demo', 'dlc', 'mod'].indexOf(kind) === -1) kind = 'base';
+    if (!isTimeline) { var ks = $('#kindFilter'); if (ks) ks.value = kind; }
     var allInYear = gamesInYear(state.year);
-    var list = filteredGames();
+    var matchedAll = filteredGames();
+    var list = kind === 'all' ? matchedAll : matchedAll.filter(function (g) { return kindOf(g) === kind; });
+    var hiddenCount = matchedAll.length - list.length;
     var filtering = !!(state.search.trim() || state.platform || state.genre);
-    $('#resultsCount').innerHTML = (filtering ? yearLabel + ' · 筛选出 <b>' + list.length + '</b> / ' + allInYear.length + ' 款' : yearLabel + ' · 共 <b>' + list.length + '</b> 款游戏') +
+    var units = { base: '部本体作品', demo: '个 DEMO 条目', dlc: '个 DLC 条目', mod: '个 MOD 条目' };
+    var countHtml;
+    if (isTimeline) {
+      var extras = matchedAll.filter(function (g) { return kindOf(g) !== 'base'; }).length;
+      countHtml = yearLabel + ' · ' + (filtering ? '筛选出 ' : '共 ') + '<b>' + list.length + '</b> 条游玩记录' +
+        (extras ? '（含 <b>' + extras + '</b> 个试玩 / DLC / MOD 章节）' : '');
+    } else if (kind === 'base') {
+      var totalWorks = allInYear.filter(function (g) { return kindOf(g) === 'base'; }).length;
+      countHtml = yearLabel + ' · ' + (filtering ? '筛选出 <b>' + list.length + '</b> / ' + totalWorks + ' 部本体作品' : '共 <b>' + list.length + '</b> 部本体作品') +
+        (hiddenCount > 0 ? ' · 另有 <b>' + hiddenCount + '</b> 个试玩 / DLC / MOD 条目（切换类型或时间轴查看）' : '');
+    } else if (kind === 'all') {
+      countHtml = yearLabel + ' · ' + (filtering ? '筛选出 ' : '共 ') + '<b>' + list.length + '</b> 条游玩记录';
+    } else {
+      countHtml = yearLabel + ' · ' + (filtering ? '筛选出 ' : '共 ') + '<b>' + list.length + '</b> ' + units[kind] +
+        (hiddenCount > 0 ? ' · 已隐藏 ' + hiddenCount + ' 条其他类型' : '');
+    }
+    $('#resultsCount').innerHTML = countHtml +
       (state.sort === 'rating' ? ' · 评分优先' : state.sort === 'hours' ? ' · 时长优先' : state.sort === 'oldest' ? ' · 最早在前' : '');
-    $('#resetFilters').hidden = !(filtering || state.sort !== 'newest');
+    $('#resetFilters').hidden = !(filtering || state.sort !== 'newest' || (!isTimeline && kind !== 'base'));
 
     var view = $('#gamesView');
     view.classList.toggle('is-still', !state.animate);
     if (!list.length) {
       view.innerHTML = '';
       $('#emptyState').hidden = false;
-      $('#emptyText').textContent = allInYear.length ? '没有符合当前条件的游戏，换个关键词或清除筛选试试。' : '这一年还没有记录，切换年份或新增一款游戏吧。';
+      if (matchedAll.length && !isTimeline) {
+        $('#emptyText').textContent = '当前视图只显示' + (kind === 'base' ? '本体作品' : (units[kind] || '这一类条目')) + '，有 ' + matchedAll.length + ' 条匹配记录属于其他类型；试试切换到「全部条目」、「' + (kind === 'base' ? 'DEMO / DLC / MOD' : '本体作品') + '」或「时间轴」。';
+      } else if (allInYear.length) {
+        $('#emptyText').textContent = '没有符合当前条件的游戏，换个关键词或清除筛选试试。';
+      } else {
+        $('#emptyText').textContent = '这一年还没有记录，切换年份或新增一款游戏吧。';
+      }
       return;
     }
     $('#emptyState').hidden = true;
-    view.innerHTML = state.view === 'timeline' ? timelineMarkup(list) : wallMarkup(list);
+    view.innerHTML = isTimeline ? timelineMarkup(list) : wallMarkup(list);
   }
 
   function resetFilters() {
-    state.search = ''; state.platform = ''; state.genre = ''; state.sort = 'newest';
+    state.search = ''; state.platform = ''; state.genre = ''; state.sort = 'newest'; state.kindFilter = 'base';
     $('#searchInput').value = '';
     $('#platformFilter').value = '';
     $('#genreFilter').value = '';
     $('#sortSelect').value = 'newest';
+    var ks = $('#kindFilter'); if (ks) ks.value = 'base';
     renderCollection();
   }
 
@@ -571,12 +656,80 @@
     grid.innerHTML = rhythmPanel(year, list, stats) + genresPanel(list, stats) + topRatedPanel(year, list) + platformPanel(list, stats) + ratingPanel(list, stats);
   }
 
+  // ---- EXTERNAL LIBRARY ---------------------------------------------------- //
+  function renderExternalLibrary() {
+    var items = externalGames();
+    var view = $('#libraryView');
+    var empty = $('#libraryEmpty');
+    if (!view || !empty) return;
+    var chipsEl = $('#libraryStatusChips');
+    var counts = { all: items.length, playing: 0, unfinished: 0, endless: 0, unclassified: 0 };
+    var totalHours = 0;
+    var sourceCounts = {};
+    items.forEach(function (it) {
+      var st = it.status || 'unclassified';
+      if (counts[st] == null) counts[st] = 0;
+      counts[st] += 1;
+      totalHours += Number(it.playtime_hours) || 0;
+      var src = EXT_SOURCE_LABELS[it.source] || it.source || '手动';
+      sourceCounts[src] = (sourceCounts[src] || 0) + 1;
+    });
+    var validStatuses = ['all'].concat(EXT_STATUS_ORDER);
+    if (validStatuses.indexOf(state.extStatus) === -1) state.extStatus = 'all';
+    $('#libraryNote').innerHTML = items.length
+      ? '共 <b>' + items.length + '</b> 款 · 累计 <b>' + fmtNum(round1(totalHours), 1) + '</b> 小时 · 与上方通关年鉴分开统计'
+      : '与上方的通关年鉴分开存放';
+    if (chipsEl) {
+      chipsEl.innerHTML = items.length ? [['all', '全部']].concat(EXT_STATUS_ORDER.map(function (k) { return [k, EXT_STATUS_LABELS[k]]; })).map(function (pair) {
+        var key = pair[0], label = pair[1];
+        return '<button type="button" class="lib-chip' + (state.extStatus === key ? ' is-active' : '') + '" data-ext-status="' + key + '" aria-pressed="' + (state.extStatus === key ? 'true' : 'false') + '">' + esc(label) + '<span>' + (counts[key] || 0) + '</span></button>';
+      }).join('') : '';
+    }
+    if (!items.length) {
+      view.innerHTML = '';
+      empty.hidden = false;
+      return;
+    }
+    var query = state.extSearch.trim().toLowerCase();
+    var statusRank = { playing: 0, unfinished: 1, endless: 2, unclassified: 3 };
+    var list = items.filter(function (it) {
+      if (state.extStatus !== 'all' && (it.status || 'unclassified') !== state.extStatus) return false;
+      if (!query) return true;
+      var haystack = [it.name_cn, it.name_en, it.notes, EXT_SOURCE_LABELS[it.source] || it.source, it.source_id].join(' ').toLowerCase();
+      return query.split(/\s+/).every(function (term) { return haystack.indexOf(term) !== -1; });
+    }).sort(function (a, b) {
+      var ra = statusRank[a.status || 'unclassified'] == null ? 9 : statusRank[a.status || 'unclassified'];
+      var rb = statusRank[b.status || 'unclassified'] == null ? 9 : statusRank[b.status || 'unclassified'];
+      return (ra - rb) || ((b.playtime_hours || 0) - (a.playtime_hours || 0)) || String(a.name_cn || '').localeCompare(String(b.name_cn || ''), 'zh');
+    });
+    if (!list.length) {
+      view.innerHTML = '<div class="empty-state"><div class="empty-icon">' + icon('search') + '</div><h3>没有符合条件的外部库游戏</h3><p>换个关键词或状态筛选试试。</p></div>';
+      empty.hidden = true;
+      return;
+    }
+    empty.hidden = true;
+    view.innerHTML = '<div class="library-grid">' + list.map(function (it) {
+      var status = it.status || 'unclassified';
+      var src = EXT_SOURCE_LABELS[it.source] || it.source || '手动';
+      return '<article class="ext-card" tabindex="0" role="button" data-ext-open="' + esc(it.id) + '" aria-label="查看《' + esc(it.name_cn) + '》外部库详情">' +
+        '<div class="ext-poster">' + posterMarkup(it) +
+        '<span class="ext-status-badge ext-status-' + esc(status) + '">' + esc(EXT_STATUS_LABELS[status] || '待归类') + '</span>' +
+        '<span class="ext-source-badge">' + esc(src) + '</span></div>' +
+        '<div class="ext-body"><h3 class="ext-title">' + esc(it.name_cn) + '</h3>' +
+        '<div class="ext-meta"><span>' + (it.playtime_hours != null ? fmtNum(it.playtime_hours, 1) + ' h' : '时长未知') + '</span>' +
+        (it.last_played ? '<span>最近 ' + esc(fmtDateDot(it.last_played)) + '</span>' : '') + '</div>' +
+        (it.notes ? '<p class="ext-note">' + esc(it.notes) + '</p>' : '') +
+        '</div></article>';
+    }).join('') + '</div>';
+  }
+
   // ---- ALL RENDERING ------------------------------------------------------- //
   function renderAll() {
     refreshFilterOptions();
     renderHero();
     renderCollection();
     renderReview();
+    renderExternalLibrary();
     state.animate = true;
   }
   function commit() {
@@ -587,10 +740,14 @@
     if (state.modalId) {
       var g = gameById(state.modalId);
       if (g) renderModal(g); else closeModal();
+    } else if (state.modalExternalId) {
+      var extItem = externalById(state.modalExternalId);
+      if (extItem) renderExternalModal(extItem); else closeModal();
     }
   }
   function setData(newData) {
-    state.data = newData || { meta: {}, games: [] };
+    state.data = newData || { meta: {}, games: [], external: [] };
+    if (!state.data.external) state.data.external = [];
     commit();
   }
 
@@ -600,15 +757,37 @@
     modalAmbient.style.setProperty('--modal-cover', coverBgUrl(g));
     var days = fmtDays(g.days);
     var genres = g.genres || [];
+    var kind = kindOf(g);
+    var parent = kind !== 'base' ? parentOf(g) : null;
     var stats = g.rating != null
       ? '<div class="detail-score-row"><span class="detail-score"><span class="detail-score-star">' + icon('star') + '</span>' + fmtRating(g.rating) + '<small>/ 10</small></span><span class="detail-score-note">我的评分</span></div>'
       : '<div class="detail-unrated">尚未评分</div>';
+    var chips = '';
+    if (g.date) chips += '<span class="chip chip-date">' + icon('calendar') + esc(fmtDateDot(g.date)) + '</span>';
+    chips += '<span class="chip">' + icon('gamepad') + esc(g.platform || '其他') + '</span>';
+    if (days) chips += '<span class="chip">' + icon('clock') + esc(days) + '</span>';
+    if (kind !== 'base') {
+      chips += '<span class="kind-chip kind-' + kind + '">' + KIND_LABELS[kind] + (parent ? '' : ' · 独立条目') + '</span>';
+      if (parent) chips += '<button type="button" class="chip chip-parent" data-open="' + esc(parent.id) + '" title="打开所属本体">' + icon('arrow-down') + '属于《' + esc(parent.name_cn) + '》</button>';
+    }
+    var kids = kind === 'base' ? childrenOf(g.id).slice().sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); }) : [];
+    var chapters = '';
+    if (kids.length) {
+      chapters = '<div class="detail-chapters"><p class="detail-note-label">CHAPTERS · 试玩与追加章节</p><div class="chapter-list">' +
+        kids.map(function (c) {
+          var ck = kindOf(c);
+          return '<button type="button" class="chapter-item" data-open="' + esc(c.id) + '">' +
+            '<span class="kind-chip kind-' + ck + '">' + KIND_LABELS[ck] + '</span>' +
+            '<span class="chapter-main"><strong>' + esc(c.name_cn) + '</strong>' +
+            '<small>' + esc(fmtDateDot(c.date)) + (c.playtime_hours != null ? ' · ' + fmtNum(c.playtime_hours, 1) + ' h' : '') + (c.rating != null ? ' · ★ ' + fmtRating(c.rating) : '') + '</small>' +
+            (c.notes ? '<em>' + esc(c.notes) + '</em>' : '') + '</span>' +
+            '<span class="chapter-arrow">' + icon('chevron') + '</span></button>';
+        }).join('') + '</div></div>';
+    }
     modalBody.innerHTML = '<div class="detail-grid">' +
       '<div class="detail-poster">' + posterMarkup(g, { loading: 'eager' }) + '</div>' +
       '<div class="detail-info">' +
-      '<div class="detail-chips"><span class="chip chip-date">' + icon('calendar') + esc(fmtDateDot(g.date)) + '</span>' +
-      '<span class="chip">' + icon('gamepad') + esc(g.platform || '其他') + '</span>' +
-      (days ? '<span class="chip">' + icon('clock') + esc(days) + '</span>' : '') + '</div>' +
+      '<div class="detail-chips">' + chips + '</div>' +
       '<h2 class="detail-title" id="modalTitle">' + esc(g.name_cn) + '</h2>' +
       (g.name_en ? '<p class="detail-en">' + esc(g.name_en) + '</p>' : '') +
       stats +
@@ -620,6 +799,7 @@
       (g.notes ? '<div class="detail-note"><p class="detail-note-label">My Notes · 短评</p><p>' + esc(g.notes) + '</p></div>' : '') +
       (g.extra_info ? '<p class="detail-extra">' + icon('image') + '<span>' + esc(g.extra_info) + '</span></p>' : '') +
       (genres.length ? '<div class="detail-tags">' + genres.map(function (gn) { return '<span class="chip">' + esc(gn) + '</span>'; }).join('') + '</div>' : '') +
+      chapters +
       '<div class="detail-actions" id="detailActions">' +
       '<button type="button" class="btn btn-ghost" data-action="share">' + icon('share') + '复制本条链接</button>' +
       '<span class="detail-hint">No. ' + esc(String(g.id).replace(/^g/, '')) + ' · ' + esc(shortYear(g.date)) + '</span>' +
@@ -627,11 +807,38 @@
       '</div></div>';
     window.dispatchEvent(new CustomEvent('gl:modal-open', { detail: { game: g } }));
   }
+  function renderExternalModal(item) {
+    modalAmbient.style.setProperty('--modal-cover', coverBgUrl(item));
+    var status = item.status || 'unclassified';
+    var source = EXT_SOURCE_LABELS[item.source] || item.source || '手动';
+    modalBody.innerHTML = '<div class="detail-grid">' +
+      '<div class="detail-poster">' + posterMarkup(item, { loading: 'eager' }) + '</div>' +
+      '<div class="detail-info">' +
+      '<div class="detail-chips"><span class="chip chip-date">' + icon('grid') + '外部库</span>' +
+      '<span class="chip">' + icon('gamepad') + esc(source) + '</span>' +
+      '<span class="ext-status-badge ext-status-' + esc(status) + '">' + esc(EXT_STATUS_LABELS[status] || '待归类') + '</span></div>' +
+      '<h2 class="detail-title" id="modalTitle">' + esc(item.name_cn) + '</h2>' +
+      (item.name_en ? '<p class="detail-en">' + esc(item.name_en) + '</p>' : '') +
+      '<p class="detail-library-hint">这条记录属于外部库：不计入上方的本体作品数、年度回顾与通关统计。</p>' +
+      '<dl class="detail-stats">' +
+      '<div class="detail-stat"><dt>' + icon('clock') + '游玩时长</dt><dd>' + (item.playtime_hours != null ? fmtNum(item.playtime_hours, 1) + ' 小时' : '—') + '</dd></div>' +
+      '<div class="detail-stat"><dt>' + icon('calendar') + '最近游玩</dt><dd>' + (item.last_played ? esc(fmtDateDot(item.last_played)) : '—') + '</dd></div>' +
+      '<div class="detail-stat"><dt>' + icon('gamepad') + '来源</dt><dd>' + esc(source) + '</dd></div>' +
+      '</dl>' +
+      (item.notes ? '<div class="detail-note"><p class="detail-note-label">My Notes · 备注</p><p>' + esc(item.notes) + '</p></div>' : '') +
+      '<div class="detail-actions" id="detailActions">' +
+      '<button type="button" class="btn btn-ghost" data-action="share">' + icon('share') + '复制本条链接</button>' +
+      '<span class="detail-hint">EXTERNAL · ' + esc(item.id) + '</span>' +
+      '</div>' +
+      '</div></div>';
+    window.dispatchEvent(new CustomEvent('gl:external-open', { detail: { item: item } }));
+  }
   function openGame(id, opts) {
     opts = opts || {};
     var g = gameById(id);
     if (!g) return;
-    if (!state.modalId) state.lastFocus = opts.fromInit ? null : document.activeElement;
+    if (!state.modalId && !state.modalExternalId) state.lastFocus = opts.fromInit ? null : document.activeElement;
+    state.modalExternalId = null;
     state.modalId = id;
     renderModal(g);
     modal.hidden = false;
@@ -639,9 +846,23 @@
     if (!opts.noUrl) syncUrl();
     window.setTimeout(function () { try { modalPanel.focus({ preventScroll: true }); } catch (e) { modalPanel.focus(); } }, 30);
   }
-  function closeModal() {
-    if (!state.modalId) return;
+  function openExternal(id, opts) {
+    opts = opts || {};
+    var item = externalById(id);
+    if (!item) return;
+    if (!state.modalId && !state.modalExternalId) state.lastFocus = opts.fromInit ? null : document.activeElement;
     state.modalId = null;
+    state.modalExternalId = id;
+    renderExternalModal(item);
+    modal.hidden = false;
+    document.body.classList.add('is-locked');
+    if (!opts.noUrl) syncUrl();
+    window.setTimeout(function () { try { modalPanel.focus({ preventScroll: true }); } catch (e) { modalPanel.focus(); } }, 30);
+  }
+  function closeModal() {
+    if (!state.modalId && !state.modalExternalId) return;
+    state.modalId = null;
+    state.modalExternalId = null;
     modal.hidden = true;
     document.body.classList.remove('is-locked');
     syncUrl();
@@ -651,7 +872,7 @@
     state.lastFocus = null;
   }
   function trapFocus(e) {
-    if (!state.modalId || e.key !== 'Tab') return;
+    if ((!state.modalId && !state.modalExternalId) || e.key !== 'Tab') return;
     var nodes = $$('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', modalPanel).filter(function (el) {
       return el.offsetParent !== null && !el.hidden;
     });
@@ -668,6 +889,7 @@
       if (state.year) p.set('y', state.year);
       if (state.view === 'timeline') p.set('view', 'timeline'); else p.delete('view');
       if (state.modalId) p.set('g', state.modalId); else p.delete('g');
+      if (state.modalExternalId) p.set('x', state.modalExternalId); else p.delete('x');
       var qs = p.toString();
       history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
     } catch (e) { /* file:// in some browsers forbids history updates — harmless */ }
@@ -683,7 +905,7 @@
       try { view = localStorage.getItem('gl_view'); } catch (e) { view = null; }
     }
     state.view = view === 'timeline' ? 'timeline' : 'wall';
-    return p.get('g');
+    return { g: p.get('g'), x: p.get('x') };
   }
 
   // ---- toasts / clipboard -------------------------------------------------- //
@@ -762,9 +984,20 @@
     });
     $('#platformFilter').addEventListener('change', function (e) { state.platform = e.target.value; state.animate = false; renderCollection(); });
     $('#genreFilter').addEventListener('change', function (e) { state.genre = e.target.value; state.animate = false; renderCollection(); });
+    var kindFilterEl = $('#kindFilter');
+    if (kindFilterEl) kindFilterEl.addEventListener('change', function (e) { state.kindFilter = e.target.value; state.animate = false; renderCollection(); });
     $('#sortSelect').addEventListener('change', function (e) { state.sort = e.target.value; state.animate = false; renderCollection(); });
     $('#resetFilters').addEventListener('click', resetFilters);
     $('#emptyReset').addEventListener('click', resetFilters);
+    var libSearch = $('#librarySearch');
+    if (libSearch) libSearch.addEventListener('input', function () { state.extSearch = libSearch.value; renderExternalLibrary(); });
+    var libChips = $('#libraryStatusChips');
+    if (libChips) libChips.addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-ext-status]');
+      if (!chip) return;
+      state.extStatus = chip.getAttribute('data-ext-status');
+      renderExternalLibrary();
+    });
 
     // open details (click + keyboard), ignoring editor controls
     document.addEventListener('click', function (e) {
@@ -772,26 +1005,36 @@
       if (!opener || e.target.closest('[data-studio-action]')) return;
       openGame(opener.getAttribute('data-open'));
     });
+    document.addEventListener('click', function (e) {
+      var extOpener = e.target.closest('[data-ext-open]');
+      if (!extOpener || e.target.closest('[data-studio-action]')) return;
+      openExternal(extOpener.getAttribute('data-ext-open'));
+    });
     document.addEventListener('keydown', function (e) {
       if (e.defaultPrevented) return;
       var tag = (e.target.tagName || '').toLowerCase();
       var typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
-      if (e.key === '/' && !typing && !state.modalId && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === '/' && !typing && !state.modalId && !state.modalExternalId && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault(); searchInput.focus(); return;
       }
-      if (e.key === 'Escape' && state.modalId) { e.preventDefault(); closeModal(); return; }
+      if (e.key === 'Escape' && (state.modalId || state.modalExternalId)) { e.preventDefault(); closeModal(); return; }
       trapFocus(e);
       if ((e.key === 'Enter' || e.key === ' ') && !typing && e.target.matches && e.target.matches('[data-open][tabindex]')) {
         if (e.target.closest('[data-studio-action]')) return;
         e.preventDefault();
         openGame(e.target.getAttribute('data-open'));
       }
+      if ((e.key === 'Enter' || e.key === ' ') && !typing && e.target.matches && e.target.matches('[data-ext-open][tabindex]')) {
+        if (e.target.closest('[data-studio-action]')) return;
+        e.preventDefault();
+        openExternal(e.target.getAttribute('data-ext-open'));
+      }
     });
     modal.addEventListener('click', function (e) {
       if (e.target.closest('[data-modal-close]')) { closeModal(); return; }
       var shareBtn = e.target.closest('[data-action="share"]');
       if (shareBtn) {
-        var g = gameById(state.modalId);
+        var g = state.modalId ? gameById(state.modalId) : (state.modalExternalId ? externalById(state.modalExternalId) : null);
         if (!g) return;
         var url = shareUrl(g);
         copyText(url).then(function (ok) {
@@ -804,7 +1047,8 @@
     document.addEventListener('error', function (e) {
       var img = e.target;
       if (!img || img.tagName !== 'IMG' || img.getAttribute('data-fallback') !== 'poster') return;
-      var g = gameById(img.getAttribute('data-game-id'));
+      var fallbackId = img.getAttribute('data-game-id');
+      var g = gameById(fallbackId) || externalById(fallbackId);
       if (!g) return;
       var wrap = document.createElement('div');
       wrap.innerHTML = fallbackMarkup(g);
@@ -818,14 +1062,14 @@
     var ticking = false;
     function spy() {
       ticking = false;
-      var sections = ['hero', 'collection', 'review'];
+      var sections = ['hero', 'collection', 'review', 'library'];
       var pos = window.scrollY + parseInt(getComputedStyle(document.documentElement).getPropertyValue('--header-h') || '68', 10) + window.innerHeight * 0.32;
       var current = 'hero';
       sections.forEach(function (id) {
         var el = document.getElementById(id);
         if (el && el.offsetTop <= pos) current = id;
       });
-      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = 'review';
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = 'library';
       $$('.main-nav .nav-link').forEach(function (a) {
         var nav = a.getAttribute('data-nav');
         a.classList.toggle('is-active', nav === (current === 'hero' ? 'top' : current));
@@ -848,10 +1092,11 @@
     if (ready) return;
     ready = true;
     modal = $('#gameModal'); modalPanel = $('#modalPanel'); modalBody = $('#modalBody'); modalAmbient = $('#modalAmbient');
-    var initialG = readUrl();
+    var initial = readUrl();
     bindEvents();
     renderAll();
-    if (initialG) openGame(initialG, { noUrl: true, fromInit: true });
+    if (initial.g) openGame(initial.g, { noUrl: true, fromInit: true });
+    else if (initial.x) openExternal(initial.x, { noUrl: true, fromInit: true });
     document.documentElement.setAttribute('data-gl-ready', '1');
     window.dispatchEvent(new CustomEvent('gl:ready'));
   }
@@ -862,13 +1107,22 @@
     isStudio: IS_STUDIO,
     getData: function () { return state.data; },
     gameById: gameById,
+    externalById: externalById,
+    kindOf: kindOf,
+    childrenOf: childrenOf,
+    parentOf: parentOf,
     commit: commit,
     setData: setData,
     renderAll: renderAll,
     renderCollection: renderCollection,
+    renderExternalLibrary: renderExternalLibrary,
     openGame: openGame,
+    openExternal: openExternal,
     closeModal: closeModal,
-    refreshModal: function () { if (state.modalId) { var g = gameById(state.modalId); if (g) renderModal(g); } },
+    refreshModal: function () {
+      if (state.modalId) { var g = gameById(state.modalId); if (g) renderModal(g); }
+      else if (state.modalExternalId) { var it = externalById(state.modalExternalId); if (it) renderExternalModal(it); }
+    },
     toast: toast,
     icon: icon,
     esc: esc,

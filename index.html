@@ -65,6 +65,7 @@
       <a class="nav-link is-active" href="#top" data-nav="top">概览</a>
       <a class="nav-link" href="#collection" data-nav="collection">游玩轨迹</a>
       <a class="nav-link" href="#review" data-nav="review">年度回顾</a>
+      <a class="nav-link" href="#library" data-nav="library">外部库</a>
     </nav>
     <div class="header-side">
       <span class="header-meta" id="headerMeta"></span>
@@ -129,6 +130,16 @@
           <select id="genreFilter" aria-label="按类型筛选"><option value="">全部类型</option></select>
           <svg><use href="#i-chevron"/></svg>
         </div>
+        <div class="select-wrap" id="kindWrap">
+          <select id="kindFilter" aria-label="按内容类型筛选">
+            <option value="base">本体作品</option>
+            <option value="all">全部条目</option>
+            <option value="demo">仅 DEMO</option>
+            <option value="dlc">仅 DLC</option>
+            <option value="mod">仅 MOD</option>
+          </select>
+          <svg><use href="#i-chevron"/></svg>
+        </div>
         <div class="select-wrap">
           <select id="sortSelect" aria-label="排序方式">
             <option value="newest">最新在前</option>
@@ -167,6 +178,35 @@
         <p class="section-note" id="reviewNote"></p>
       </div>
       <div class="bento" id="reviewGrid"></div>
+    </div>
+  </section>
+
+  <!-- ───────────── EXTERNAL LIBRARY ───────────── -->
+  <section class="library section" id="library" aria-labelledby="libraryTitle">
+    <div class="container">
+      <div class="section-head">
+        <div class="section-title-wrap">
+          <p class="eyebrow"><span class="eyebrow-line"></span>THE OUTER SHELF</p>
+          <h2 class="section-title" id="libraryTitle">外部库<span class="section-em">还没通关 · 没有通关概念 · 常驻网游</span></h2>
+        </div>
+        <p class="section-note" id="libraryNote"></p>
+      </div>
+      <div class="library-toolbar">
+        <div class="library-status-chips" id="libraryStatusChips" role="group" aria-label="按状态筛选外部库"></div>
+        <div class="library-tools">
+          <label class="searchbox library-search">
+            <svg><use href="#i-search"/></svg>
+            <input type="search" id="librarySearch" placeholder="搜索外部库游戏…" autocomplete="off" aria-label="搜索外部库">
+          </label>
+          <button type="button" class="btn btn-gold studio-only" id="libraryManageBtn" hidden><svg><use href="#i-refresh"/></svg>管理外部库</button>
+        </div>
+      </div>
+      <div id="libraryView" class="library-view"></div>
+      <div class="empty-state" id="libraryEmpty" hidden>
+        <div class="empty-icon"><svg><use href="#i-gamepad"/></svg></div>
+        <h3>外部库还是空的</h3>
+        <p id="libraryEmptyText">在本地 Studio 的「外部库」里手动获取 Steam 数据，或导入 CSV / JSON。</p>
+      </div>
     </div>
   </section>
 </main>
