@@ -1,0 +1,14 @@
+# local secrets & machine-specific
+.env
+_legacy/
+node_modules/
+__pycache__/
+*.pyc
+
+# generated / local-only artifacts
+dist/
+backups/
+data/.publish-state.json
+*.log
+.DS_Store
+Thumbs.db
