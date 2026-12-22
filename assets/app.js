@@ -221,7 +221,7 @@
     } else {
       leadLine1 = '今年玩了 <strong>' + stats.count + '</strong> 款游戏，走过 <strong>' + stats.platformCount + '</strong> 个平台。';
     }
-    if (stats.topGenre) leadLine2.push('最常停留的是<strong class="nowrap">「' + esc(stats.topGenre.name) + '」</strong>的世界');
+    if (stats.topGenre) leadLine2.push('最常玩<strong class="nowrap">「' + esc(stats.topGenre.name) + '」</strong>');
     if (stats.favorite) {
       var favPrefix = stats.hasRatingFavorite ? (year === 'all' ? '历年最爱' : '年度最爱') : '玩得最多的是';
       leadLine2.push(favPrefix + '<strong class="nowrap">《' + esc(stats.favorite.name_cn) + '》</strong>');
