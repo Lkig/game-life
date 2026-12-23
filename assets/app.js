@@ -28,7 +28,7 @@
   var KIND_LABELS = { base: '', demo: 'DEMO', dlc: 'DLC', mod: 'MOD' };
   var EXT_STATUS_LABELS = { playing: '在玩', other: '其他' };
   var EXT_STATUS_ORDER = ['playing', 'other'];
-  var EXT_SOURCE_LABELS = { steam: 'Steam', epic: 'Epic', xbox: 'Xbox', psn: 'PSN', wegame: 'WeGame', manual: '手动', other: '其他' };
+  var EXT_SOURCE_LABELS = { steam: 'Steam', heybox: '小黑盒', epic: 'Epic', xbox: 'Xbox', psn: 'PSN', wegame: 'WeGame', manual: '手动', other: '其他' };
 
   var state = {
     data: DATA,
@@ -99,7 +99,59 @@
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
-  function externalGames() { return state.data.external || []; }
+  var _mainTitleKeyCache = null;
+  var _mainTitleKeySource = null;
+  function titleKeyVariants(value) {
+    if (!value) return [];
+    var raw = String(value).replace(/[™®©]/g, '');
+    if (raw.normalize) raw = raw.normalize('NFKC');
+    var parts = [raw];
+    raw.split(/[\/／|｜]/).forEach(function (p) { if (p.trim()) parts.push(p.trim()); });
+    if (raw.indexOf(' - ') !== -1) parts.push(raw.split(' - ')[0]);
+    parts.slice().forEach(function (piece) {
+      var pl = piece.toLowerCase();
+      if (/[a-z]/.test(pl) && /[\u4e00-\u9fff\u3040-\u30ff]/.test(pl)) {
+        var latin = (pl.match(/[a-z0-9]+/g) || []).join('');
+        var cjk = (pl.match(/[\u4e00-\u9fff\u3040-\u30ff]+/g) || []).join('');
+        if (latin.length >= 4) parts.push(latin);
+        if (cjk.length >= 2) parts.push(cjk);
+      }
+    });
+    var out = {};
+    parts.forEach(function (part) {
+      var base = (part.toLowerCase().match(/[a-z0-9\u4e00-\u9fff\u3040-\u30ff]/g) || []).join('');
+      if (base.length < 2) return;
+      var candidates = [base];
+      var trimmed = base.replace(/(重制版|重置版|次世代版|完全版|决定版|导演剪辑版|终极版|豪华版|增强版|加强版|高清版|复刻版|第一章|第二章|第三章|序章)$/, '');
+      if (trimmed.length >= 2) candidates.push(trimmed);
+      candidates.slice().forEach(function (c) {
+        [['加强版', '增强版'], ['线形', '线性'], ['再见了', '再见'], ['生化危机8村庄', '生化危机村庄']].forEach(function (pair) {
+          if (c.indexOf(pair[0]) !== -1) candidates.push(c.split(pair[0]).join(pair[1]));
+        });
+      });
+      candidates.slice().forEach(function (c) {
+        var loose = c.replace(/[的了]/g, '');
+        if (loose.length >= 2) candidates.push(loose);
+      });
+      candidates.forEach(function (k) { if (k.length >= 2) out[k] = 1; });
+    });
+    return Object.keys(out);
+  }
+  function externalVisible(item) {
+    if (!(Number(item && item.playtime_hours) > 0)) return false;
+    var gamesList = state.data.games || [];
+    if (_mainTitleKeySource !== gamesList) {
+      _mainTitleKeySource = gamesList;
+      _mainTitleKeyCache = {};
+      gamesList.forEach(function (g) {
+        titleKeyVariants(g.name_cn).concat(titleKeyVariants(g.name_en)).forEach(function (k) { _mainTitleKeyCache[k] = 1; });
+      });
+    }
+    var keys = titleKeyVariants(item.name_cn).concat(titleKeyVariants(item.name_en));
+    for (var i = 0; i < keys.length; i++) if (_mainTitleKeyCache[keys[i]]) return false;
+    return true;
+  }
+  function externalGames() { return (state.data.external || []).filter(externalVisible); }
   function externalById(id) {
     var list = externalGames();
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
@@ -696,7 +748,7 @@
     var list = items.filter(function (it) {
       if (state.extStatus !== 'all' && extBucket(it) !== state.extStatus) return false;
       if (!query) return true;
-      var haystack = [it.name_cn, it.name_en, it.notes, EXT_SOURCE_LABELS[it.source] || it.source, it.source_id].join(' ').toLowerCase();
+      var haystack = [it.name_cn, it.name_en, it.notes, it.platform, EXT_SOURCE_LABELS[it.source] || it.source, it.source_id].join(' ').toLowerCase();
       return query.split(/\s+/).every(function (term) { return haystack.indexOf(term) !== -1; });
     }).sort(function (a, b) {
       var ra = statusRank[extBucket(a)];
@@ -712,10 +764,11 @@
     view.innerHTML = '<div class="library-grid">' + list.map(function (it) {
       var status = extBucket(it);
       var src = EXT_SOURCE_LABELS[it.source] || it.source || '手动';
+      var badgeLabel = it.platform || src;
       return '<article class="ext-card" tabindex="0" role="button" data-ext-open="' + esc(it.id) + '" aria-label="查看《' + esc(it.name_cn) + '》外部库详情">' +
         '<div class="ext-poster">' + posterMarkup(it) +
         '<span class="ext-status-badge ext-status-' + esc(status) + '">' + esc(EXT_STATUS_LABELS[status]) + '</span>' +
-        '<span class="ext-source-badge">' + esc(src) + '</span></div>' +
+        '<span class="ext-source-badge" title="来源：' + esc(src) + '">' + esc(badgeLabel) + '</span></div>' +
         '<div class="ext-body"><h3 class="ext-title">' + esc(it.name_cn) + '</h3>' +
         '<div class="ext-meta"><span>' + (it.playtime_hours != null ? fmtNum(it.playtime_hours, 1) + ' h' : '时长未知') + '</span>' +
         (it.last_played ? '<span>最近 ' + esc(fmtDateDot(it.last_played)) + '</span>' : '') + '</div>' +
@@ -829,11 +882,13 @@
     modalAmbient.style.setProperty('--modal-cover', coverBgUrl(item));
     var status = extBucket(item);
     var source = EXT_SOURCE_LABELS[item.source] || item.source || '手动';
+    var platform = item.platform || '';
     modalBody.innerHTML = '<div class="detail-grid">' +
       '<div class="detail-poster">' + posterMarkup(item, { loading: 'eager' }) + '</div>' +
       '<div class="detail-info">' +
       '<div class="detail-chips"><span class="chip chip-date">' + icon('grid') + '外部库</span>' +
       '<span class="chip">' + icon('gamepad') + esc(source) + '</span>' +
+      (platform ? '<span class="chip">' + esc(platform) + '</span>' : '') +
       '<span class="ext-status-badge ext-status-' + esc(status) + '">' + esc(EXT_STATUS_LABELS[status]) + '</span></div>' +
       '<h2 class="detail-title" id="modalTitle">' + esc(item.name_cn) + '</h2>' +
       (item.name_en ? '<p class="detail-en">' + esc(item.name_en) + '</p>' : '') +
@@ -841,7 +896,7 @@
       '<dl class="detail-stats">' +
       '<div class="detail-stat"><dt>' + icon('clock') + '游玩时长</dt><dd>' + (item.playtime_hours != null ? fmtNum(item.playtime_hours, 1) + ' 小时' : '—') + '</dd></div>' +
       '<div class="detail-stat"><dt>' + icon('calendar') + '最近游玩</dt><dd>' + (item.last_played ? esc(fmtDateDot(item.last_played)) : '—') + '</dd></div>' +
-      '<div class="detail-stat"><dt>' + icon('gamepad') + '来源</dt><dd>' + esc(source) + '</dd></div>' +
+      '<div class="detail-stat"><dt>' + icon('gamepad') + '来源</dt><dd>' + esc(source) + (platform ? ' · ' + esc(platform) : '') + '</dd></div>' +
       '</dl>' +
       (item.notes ? '<div class="detail-note"><p class="detail-note-label">My Notes · 备注</p><p>' + esc(item.notes) + '</p></div>' : '') +
       '<div class="detail-actions" id="detailActions">' +
@@ -1126,6 +1181,8 @@
     getData: function () { return state.data; },
     gameById: gameById,
     externalById: externalById,
+    externalGames: externalGames,
+    externalVisible: externalVisible,
     kindOf: kindOf,
     childrenOf: childrenOf,
     parentOf: parentOf,
